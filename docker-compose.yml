@@ -1,0 +1,15 @@
+services:
+  postgres:
+    image: postgres:17-alpine
+    container_name: ledger-db
+    environment:
+      POSTGRES_DB: ledger
+      POSTGRES_USER: ledger
+      POSTGRES_PASSWORD: ledger
+    ports:
+      - "55432:5432"
+    volumes:
+      - ledger-data:/var/lib/postgresql/data
+
+volumes:
+  ledger-data:
