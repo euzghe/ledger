@@ -44,6 +44,17 @@ public class Account {
         this.createdAt = Instant.now();
     }
 
+
+    /** Bakiyeyi değiştirmenin tek yolu. Sadece defter servisi çağırır. */
+    public void applyPosting(long amount) {
+        long newBalance = Math.addExact(this.balance, amount);
+        if (kind == AccountKind.USER && newBalance < 0) {
+            throw new IllegalStateException("Insufficient funds");
+        }
+        this.balance = newBalance;
+    }
+
+
     public UUID getId() { return id; }
     public String getName() { return name; }
     public String getCurrency() { return currency; }
