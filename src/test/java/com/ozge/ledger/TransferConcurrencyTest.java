@@ -47,7 +47,7 @@ class TransferConcurrencyTest {
             futures.add(pool.submit(() -> {
                 startGun.await(); // herkes hazır olana kadar bekle
                 try {
-                    ledgerService.transfer(sender, receiver, amount, "concurrent");
+                    ledgerService.transfer(UUID.randomUUID().toString(), "test-hash", sender, receiver, amount, "concurrent");
                     succeeded.incrementAndGet();
                 } catch (InsufficientFundsException e) {
                     rejected.incrementAndGet();

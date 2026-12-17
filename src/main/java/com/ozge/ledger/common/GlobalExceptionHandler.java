@@ -1,9 +1,11 @@
 package com.ozge.ledger.common;
 
 import com.ozge.ledger.account.InsufficientFundsException;
+import com.ozge.ledger.idempotency.IdempotencyConflictException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
 import org.springframework.web.bind.MethodArgumentNotValidException;
+import org.springframework.web.bind.MissingRequestHeaderException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 
@@ -19,6 +21,24 @@ public class GlobalExceptionHandler {
         ProblemDetail problem = ProblemDetail.forStatusAndDetail(
                 HttpStatus.UNPROCESSABLE_CONTENT, ex.getMessage());
         problem.setTitle("Insufficient funds");
+        return problem;
+    }
+
+    /** Aynı Idempotency-Key farklı bir istekle kullanıldı → 422 */
+    @ExceptionHandler(IdempotencyConflictException.class)
+    public ProblemDetail handleIdempotencyConflict(IdempotencyConflictException ex) {
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(
+                HttpStatus.UNPROCESSABLE_CONTENT, ex.getMessage());
+        problem.setTitle("Idempotency key conflict");
+        return problem;
+    }
+
+    /** Zorunlu header eksik (ör. Idempotency-Key) → 400 */
+    @ExceptionHandler(MissingRequestHeaderException.class)
+    public ProblemDetail handleMissingHeader(MissingRequestHeaderException ex) {
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(
+                HttpStatus.BAD_REQUEST, "Missing required header: " + ex.getHeaderName());
+        problem.setTitle("Missing header");
         return problem;
     }
 

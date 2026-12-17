@@ -3,6 +3,9 @@ package com.ozge.ledger.journal;
 import com.ozge.ledger.account.Account;
 import com.ozge.ledger.account.AccountKind;
 import com.ozge.ledger.account.AccountRepository;
+import com.ozge.ledger.idempotency.IdempotencyConflictException;
+import com.ozge.ledger.idempotency.IdempotencyKey;
+import com.ozge.ledger.idempotency.IdempotencyKeyRepository;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -10,6 +13,7 @@ import org.springframework.web.server.ResponseStatusException;
 
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.stream.Stream;
 
@@ -19,13 +23,20 @@ public class LedgerService {
     public static final UUID EXTERNAL_FUNDING_ID =
             UUID.fromString("00000000-0000-0000-0000-000000000001");
 
+    /** Transferin sonucu: işlem + bu cevap tekrar mı (replay) yoksa yeni mi? */
+    public record TransferResult(JournalEntry entry, boolean replayed) {
+    }
+
     private final AccountRepository accountRepository;
     private final JournalEntryRepository journalEntryRepository;
+    private final IdempotencyKeyRepository idempotencyKeyRepository;
 
     public LedgerService(AccountRepository accountRepository,
-                         JournalEntryRepository journalEntryRepository) {
+                         JournalEntryRepository journalEntryRepository,
+                         IdempotencyKeyRepository idempotencyKeyRepository) {
         this.accountRepository = accountRepository;
         this.journalEntryRepository = journalEntryRepository;
+        this.idempotencyKeyRepository = idempotencyKeyRepository;
     }
 
     @Transactional
@@ -47,12 +58,27 @@ public class LedgerService {
     }
 
     @Transactional
-    public JournalEntry transfer(UUID fromId, UUID toId, long amount, String description) {
+    public TransferResult transfer(String idempotencyKey, String requestHash,
+                                   UUID fromId, UUID toId, long amount, String description) {
+        // 1) Bu anahtar daha önce kullanıldı mı? Kullanıldıysa eski sonucu dön.
+        Optional<TransferResult> previous = findPrevious(idempotencyKey, requestHash);
+        if (previous.isPresent()) {
+            return previous.get();
+        }
+
         if (fromId.equals(toId)) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Cannot transfer to the same account");
         }
 
         Map<UUID, Account> locked = lockInOrder(fromId, toId);
+
+        // 2) Kilitleri aldıktan sonra TEKRAR bak: aynı anahtarla eşzamanlı gelen
+        //    başka bir istek, biz kilidi beklerken işini bitirmiş olabilir.
+        previous = findPrevious(idempotencyKey, requestHash);
+        if (previous.isPresent()) {
+            return previous.get();
+        }
+
         Account from = requireUserAccount(locked, fromId);
         Account to = requireUserAccount(locked, toId);
         requireSameCurrency(from, to);
@@ -62,10 +88,31 @@ public class LedgerService {
         entry.addPosting(to.getId(), amount);
         entry.assertBalanced();
 
-        from.applyPosting(-amount);   // bakiye yetmezse burada InsufficientFundsException
+        from.applyPosting(-amount);
         to.applyPosting(amount);
 
-        return journalEntryRepository.save(entry);
+        JournalEntry saved = journalEntryRepository.save(entry);
+
+        // 3) Anahtarı AYNI transaction içinde kaydet.
+        //    Anahtar zaten varsa PRIMARY KEY hata verir ve tüm işlem geri alınır.
+        idempotencyKeyRepository.saveAndFlush(
+                new IdempotencyKey(idempotencyKey, requestHash, saved.getId()));
+
+        return new TransferResult(saved, false);
+    }
+
+    /** Anahtar kayıtlıysa eski işlemi döner. Aynı anahtar + farklı istek → hata. */
+    @Transactional(readOnly = true)
+    public Optional<TransferResult> findPrevious(String idempotencyKey, String requestHash) {
+        return idempotencyKeyRepository.findById(idempotencyKey).map(stored -> {
+            if (!stored.getRequestHash().equals(requestHash)) {
+                throw new IdempotencyConflictException(idempotencyKey);
+            }
+            JournalEntry entry = journalEntryRepository
+                    .findWithPostingsById(stored.getEntryId())
+                    .orElseThrow();
+            return new TransferResult(entry, true);
+        });
     }
 
     // ---- yardımcı metodlar ----
