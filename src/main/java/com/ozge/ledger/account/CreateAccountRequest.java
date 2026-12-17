@@ -4,7 +4,7 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Pattern;
 
 public record CreateAccountRequest(
-        @NotBlank
+        @NotBlank(message = "name must not be blank")
         String name,
 
         @NotBlank

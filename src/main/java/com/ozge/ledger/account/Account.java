@@ -49,7 +49,7 @@ public class Account {
     public void applyPosting(long amount) {
         long newBalance = Math.addExact(this.balance, amount);
         if (kind == AccountKind.USER && newBalance < 0) {
-            throw new IllegalStateException("Insufficient funds");
+            throw new InsufficientFundsException(id);
         }
         this.balance = newBalance;
     }
