@@ -1,9 +1,30 @@
-# Ledger — Double-Entry Payment Engine
+<p align="center">
+  <img src="docs/logo.svg" width="120" alt="Ledger logo">
+</p>
 
-![CI](https://github.com/euzghe/ledger/actions/workflows/ci.yml/badge.svg)
+<h1 align="center">Ledger</h1>
 
-A payment backend built on **double-entry bookkeeping**, designed to stay correct under **concurrent requests, network retries and partial failures**.
+<p align="center">
+  A double-entry payment engine that stays correct under concurrency, retries and failures.<br>
+  Append-only ledger · Idempotent transfers · Authorization holds · Proven by concurrency tests
+</p>
 
+<p align="center">
+  <a href="#design-decisions">Design</a> ·
+  <a href="#proven-by-tests">Tests</a> ·
+  <a href="#api">API</a> ·
+  <a href="#running-locally">Run locally</a>
+</p>
+
+<p align="center">
+  <a href="https://github.com/euzghe/ledger/actions/workflows/ci.yml"><img src="https://github.com/euzghe/ledger/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <img src="https://img.shields.io/badge/java-17-orange" alt="Java 17">
+  <img src="https://img.shields.io/badge/spring%20boot-4.2-6DB33F" alt="Spring Boot 4.2">
+  <img src="https://img.shields.io/badge/postgresql-17-336791" alt="PostgreSQL 17">
+  <img src="https://img.shields.io/badge/tested%20with-Testcontainers-2496ED" alt="Testcontainers">
+</p>
+
+---
 Every money movement is an immutable journal entry whose postings always sum to zero. Balances are protected by row-level locks, retried requests are deduplicated with idempotency keys, and card-style **authorization holds** reserve funds that can later be captured, voided, or automatically expired.
 
 ## Features
