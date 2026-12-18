@@ -1,10 +1,12 @@
 package com.ozge.ledger.account;
 
+import org.springframework.data.domain.Sort;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
+import java.util.List;
 import java.util.UUID;
 
 @Service
@@ -26,5 +28,11 @@ public class AccountService {
     public Account get(UUID id) {
         return accountRepository.findById(id)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Account not found"));
+    }
+
+    /** Bütün hesaplar, açılış tarihine göre sıralı. */
+    @Transactional(readOnly = true)
+    public List<Account> list() {
+        return accountRepository.findAll(Sort.by("createdAt"));
     }
 }
