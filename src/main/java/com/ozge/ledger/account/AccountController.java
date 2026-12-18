@@ -4,6 +4,7 @@ import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.*;
 
+import java.util.List;
 import java.util.UUID;
 
 @RestController
@@ -21,6 +22,13 @@ public class AccountController {
     public AccountResponse create(@Valid @RequestBody CreateAccountRequest request) {
         Account account = accountService.create(request.name(), request.currency());
         return AccountResponse.from(account);
+    }
+
+    @GetMapping
+    public List<AccountResponse> list() {
+        return accountService.list().stream()
+                .map(AccountResponse::from)
+                .toList();
     }
 
     @GetMapping("/{id}")
