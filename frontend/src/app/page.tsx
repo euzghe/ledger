@@ -1,22 +1,40 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { api, type Account, type ReconciliationReport } from "@/lib/api";
-import { formatMoney } from "@/lib/format";
+import {
+  api,
+  type Account,
+  type EntryType,
+  type JournalEntry,
+  type ReconciliationReport,
+} from "@/lib/api";
+import { formatDate, formatMoney } from "@/lib/format";
+
+const ENTRY_STYLES: Record<EntryType, string> = {
+  DEPOSIT: "bg-emerald-100 text-emerald-700",
+  TRANSFER: "bg-sky-100 text-sky-700",
+  CAPTURE: "bg-amber-100 text-amber-700",
+  REVERSAL: "bg-red-100 text-red-700",
+};
 
 export default function Home() {
   const [accounts, setAccounts] = useState<Account[] | null>(null);
   const [report, setReport] = useState<ReconciliationReport | null>(null);
+  const [entries, setEntries] = useState<JournalEntry[] | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    Promise.all([api.accounts(), api.reconciliation()])
-      .then(([accountList, reconciliation]) => {
+    Promise.all([api.accounts(), api.reconciliation(), api.entries()])
+      .then(([accountList, reconciliation, entryList]) => {
         setAccounts(accountList);
         setReport(reconciliation);
+        setEntries(entryList);
       })
       .catch((e: Error) => setError(e.message));
   }, []);
+
+  const accountName = (id: string) =>
+    accounts?.find((a) => a.id === id)?.name ?? id.slice(0, 8);
 
   return (
     <main className="min-h-screen bg-slate-50 text-slate-900">
@@ -54,7 +72,8 @@ export default function Home() {
           </section>
         )}
 
-        <section className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
+        {/* ---------- Accounts ---------- */}
+        <section className="mb-8 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
           <div className="border-b border-slate-200 px-6 py-4">
             <h2 className="text-lg font-semibold">Accounts</h2>
           </div>
@@ -97,6 +116,58 @@ export default function Home() {
               </tbody>
             </table>
           )}
+        </section>
+
+        {/* ---------- Ledger ---------- */}
+        <section className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
+          <div className="flex items-baseline justify-between border-b border-slate-200 px-6 py-4">
+            <h2 className="text-lg font-semibold">Ledger</h2>
+            <p className="text-xs text-slate-500">Append-only · every entry sums to zero</p>
+          </div>
+
+          {!entries && !error && <p className="px-6 py-8 text-slate-500">Loading…</p>}
+          {entries && entries.length === 0 && (
+            <p className="px-6 py-8 text-slate-500">No entries yet.</p>
+          )}
+
+          <ul className="divide-y divide-slate-100">
+            {entries?.map((entry) => {
+              const sum = entry.postings.reduce((total, p) => total + p.amount, 0);
+              return (
+                <li key={entry.id} className="px-6 py-4">
+                  <div className="flex items-center justify-between gap-4">
+                    <div className="flex items-center gap-3">
+                      <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${ENTRY_STYLES[entry.type]}`}>
+                        {entry.type}
+                      </span>
+                      <span className="font-medium">{entry.description ?? "—"}</span>
+                    </div>
+                    <span className="text-xs text-slate-500">{formatDate(entry.createdAt)}</span>
+                  </div>
+
+                  <div className="mt-3 space-y-1 pl-1 text-sm">
+                    {entry.postings.map((p, i) => (
+                      <div key={i} className="flex justify-between">
+                        <span className="text-slate-600">{accountName(p.accountId)}</span>
+                        <span
+                          className={`tabular-nums ${p.amount < 0 ? "text-red-600" : "text-emerald-600"}`}
+                        >
+                          {p.amount > 0 ? "+" : ""}
+                          {formatMoney(p.amount)}
+                        </span>
+                      </div>
+                    ))}
+                    <div className="flex justify-between border-t border-dashed border-slate-200 pt-1 text-xs text-slate-500">
+                      <span>Sum</span>
+                      <span className="tabular-nums">
+                        {formatMoney(sum)} {sum === 0 ? "✓" : "✗"}
+                      </span>
+                    </div>
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
         </section>
       </div>
     </main>

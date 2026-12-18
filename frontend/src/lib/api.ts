@@ -30,6 +30,21 @@ export interface ReconciliationReport {
   checkedAt: string;
 }
 
+export type EntryType = "DEPOSIT" | "TRANSFER" | "CAPTURE" | "REVERSAL";
+
+export interface Posting {
+  accountId: string;
+  amount: number;
+}
+
+export interface JournalEntry {
+  id: string;
+  type: EntryType;
+  description: string | null;
+  createdAt: string;
+  postings: Posting[];
+}
+
 async function get<T>(path: string): Promise<T> {
   const res = await fetch(`${API_URL}${path}`, { cache: "no-store" });
   if (!res.ok) {
@@ -41,4 +56,5 @@ async function get<T>(path: string): Promise<T> {
 export const api = {
   accounts: () => get<Account[]>("/accounts"),
   reconciliation: () => get<ReconciliationReport>("/reconciliation"),
+  entries: () => get<JournalEntry[]>("/entries"),
 };
