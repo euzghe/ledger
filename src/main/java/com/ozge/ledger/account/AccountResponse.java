@@ -9,12 +9,15 @@ public record AccountResponse(
         String currency,
         AccountKind kind,
         long balance,
+        long heldAmount,
+        long availableBalance,
         Instant createdAt
 ) {
     public static AccountResponse from(Account a) {
         return new AccountResponse(
-                a.getId(), a.getName(), a.getCurrency(),
-                a.getKind(), a.getBalance(), a.getCreatedAt()
+                a.getId(), a.getName(), a.getCurrency(), a.getKind(),
+                a.getBalance(), a.getHeldAmount(), a.getAvailableBalance(),
+                a.getCreatedAt()
         );
     }
 }

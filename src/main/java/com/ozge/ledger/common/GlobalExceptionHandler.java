@@ -1,6 +1,7 @@
 package com.ozge.ledger.common;
 
 import com.ozge.ledger.account.InsufficientFundsException;
+import com.ozge.ledger.hold.HoldNotActiveException;
 import com.ozge.ledger.idempotency.IdempotencyConflictException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
@@ -30,6 +31,15 @@ public class GlobalExceptionHandler {
         ProblemDetail problem = ProblemDetail.forStatusAndDetail(
                 HttpStatus.UNPROCESSABLE_CONTENT, ex.getMessage());
         problem.setTitle("Idempotency key conflict");
+        return problem;
+    }
+
+    /** Kapanmış provizyonda işlem (ör. iki kez capture) → 409 */
+    @ExceptionHandler(HoldNotActiveException.class)
+    public ProblemDetail handleHoldNotActive(HoldNotActiveException ex) {
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(
+                HttpStatus.CONFLICT, ex.getMessage());
+        problem.setTitle("Hold not active");
         return problem;
     }
 
