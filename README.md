@@ -76,6 +76,9 @@ All tests run against a real PostgreSQL in Docker (Testcontainers) on every push
 | `POST` | `/holds/{id}/capture` | Capture a hold (moves money) |
 | `POST` | `/holds/{id}/void` | Release a hold |
 | `GET` | `/holds/{id}` | Hold status |
+| `GET` | `/accounts` | List all accounts |
+| `GET` | `/entries` | 50 most recent journal entries with postings |
+| `GET` | `/reconciliation` | Ledger health: balance vs. postings for every account |
 
 Example:
 
