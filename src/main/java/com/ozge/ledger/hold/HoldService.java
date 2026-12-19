@@ -106,7 +106,10 @@ public class HoldService {
         hold.markExpired();
         return true;
     }
-
+    @Transactional(readOnly = true)
+    public java.util.List<Hold> list() {
+        return holdRepository.findTop50ByOrderByCreatedAtDesc();
+    }
     @Transactional(readOnly = true)
     public Hold get(UUID holdId) {
         return holdRepository.findById(holdId)
