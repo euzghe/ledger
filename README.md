@@ -29,7 +29,7 @@
 ---
 Every money movement is an immutable journal entry whose postings always sum to zero. Balances are protected by row-level locks, retried requests are deduplicated with idempotency keys, and card-style **authorization holds** reserve funds that can later be captured, voided, or automatically expired.
 
-![Dashboard](docs/dashboard.png)
+![Demo: a confirmed transfer and an authorization hold that expires](docs/demo.gif)
 
 ## Features
 
@@ -87,6 +87,13 @@ The dashboard was designed with the dialogue principles of **ISO 9241-110** and 
 
 **Accessibility:** Lighthouse accessibility score **100**, plus manual keyboard testing · visible keyboard focus · WAI-ARIA tabs with arrow-key navigation · status messages announced to screen readers (`aria-live`) · AA colour contrast · `<html lang>` follows the selected language · tables scroll horizontally on small screens.
 
+<details>
+<summary>Full dashboard screenshot</summary>
+
+![Dashboard](docs/dashboard.png)
+
+</details>
+
 Translations are type-checked: the Turkish dictionary is typed as `Record<Key, string>`, so a missing translation fails the build.
 
 ## API
@@ -116,6 +123,21 @@ curl -X POST localhost:8080/transfers \
 ```
 
 ## Running Locally
+
+### Option A — backend in Docker (only Docker and Node needed)
+
+```bash
+docker build -t ledger-api .
+docker compose --profile app up -d   # PostgreSQL + API on http://localhost:8080
+
+cd frontend
+npm install
+npm run dev                          # dashboard on http://localhost:3000
+```
+
+The image is a multi-stage build: a JDK stage compiles the jar, and only a slim JRE stage ships. Tests are not run in the image; they run on every push in GitHub Actions.
+
+### Option B — for development
 
 Requirements: Java 17+, Node 20+, Docker
 

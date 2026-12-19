@@ -10,6 +10,29 @@ services:
       - "55432:5432"
     volumes:
       - ledger-data:/var/lib/postgresql/data
+    # API, veritabanı gerçekten hazır olunca başlasın
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ledger -d ledger"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  # Sadece "--profile app" ile başlar; geliştirirken ./mvnw ile çalıştırmaya devam edebilirsin
+  api:
+    build: .
+    image: ledger-api
+    container_name: ledger-api
+    profiles: ["app"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      # Konteyner içinden veritabanına servis adıyla (postgres) bağlanır
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/ledger
+      SPRING_DATASOURCE_USERNAME: ledger
+      SPRING_DATASOURCE_PASSWORD: ledger
+    ports:
+      - "8080:8080"
 
 volumes:
   ledger-data:
