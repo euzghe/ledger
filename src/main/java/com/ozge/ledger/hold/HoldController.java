@@ -33,7 +33,10 @@ public class HoldController {
     public HoldResponse voidHold(@PathVariable UUID id) {
         return HoldResponse.from(holdService.voidHold(id));
     }
-
+    @GetMapping
+    public java.util.List<HoldResponse> list() {
+        return holdService.list().stream().map(HoldResponse::from).toList();
+    }
     @GetMapping("/{id}")
     public HoldResponse get(@PathVariable UUID id) {
         return HoldResponse.from(holdService.get(id));
