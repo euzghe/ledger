@@ -26,7 +26,7 @@
 
 ---
 Every money movement is an immutable journal entry whose postings always sum to zero. Balances are protected by row-level locks, retried requests are deduplicated with idempotency keys, and card-style **authorization holds** reserve funds that can later be captured, voided, or automatically expired.
-
+![Dashboard](docs/dashboard.png)
 ## Features
 
 - **Accounts** with balance, held amount and available balance
@@ -38,8 +38,9 @@ Every money movement is an immutable journal entry whose postings always sum to 
 
 ## Tech Stack
 
-Java 17 · Spring Boot 4 · Spring Data JPA / Hibernate 7 · PostgreSQL 17 · Flyway · Testcontainers · JUnit 5 · Docker · GitHub Actions
-
+**Backend:** Java 17 · Spring Boot 4 · Spring Data JPA / Hibernate 7 · PostgreSQL 17 · Flyway · Testcontainers · JUnit 5
+**Frontend:** Next.js 16 · React · TypeScript · Tailwind CSS
+**Infra:** Docker · GitHub Actions
 ## Design Decisions
 
 | Problem | Solution |
@@ -75,6 +76,7 @@ All tests run against a real PostgreSQL in Docker (Testcontainers) on every push
 | `POST` | `/holds` | Place an authorization hold |
 | `POST` | `/holds/{id}/capture` | Capture a hold (moves money) |
 | `POST` | `/holds/{id}/void` | Release a hold |
+| `GET` | `/holds` | 50 most recent holds |
 | `GET` | `/holds/{id}` | Hold status |
 | `GET` | `/accounts` | List all accounts |
 | `GET` | `/entries` | 50 most recent journal entries with postings |
@@ -91,15 +93,27 @@ curl -X POST localhost:8080/transfers \
 
 ## Running Locally
 
-Requirements: Java 17+, Docker
+Requirements: Java 17+, Node 20+, Docker
 
 ```bash
+# Backend
 docker compose up -d        # PostgreSQL on port 55432
 ./mvnw spring-boot:run      # API on http://localhost:8080
 ./mvnw test                 # full test suite (uses Testcontainers)
+
+# Frontend (in a second terminal)
+cd frontend
+npm install
+npm run dev                 # dashboard on http://localhost:3000
 ```
+
+## Known Limitations
+
+- `POST /deposits` does not yet accept an `Idempotency-Key` (transfers do).
+- Locking the single `SYSTEM` funding account on every deposit makes it a hot row under heavy load; a production design would compute its balance from postings instead of caching it.
 
 ## Roadmap
 
-- [ ] Next.js dashboard: accounts, ledger view, transfer form, reconciliation status
+- [x] Next.js dashboard: accounts, ledger view, transfers, holds, reconciliation status
+- [ ] Idempotent deposits
 - [ ] Deployment
