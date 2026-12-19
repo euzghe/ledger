@@ -11,6 +11,7 @@ import {
 import { formatDate, formatMoney } from "@/lib/format";
 import TransferForm from "@/components/TransferForm";
 import AccountActions from "@/components/AccountActions";
+import HoldsPanel from "@/components/HoldsPanel";
 
 const ENTRY_STYLES: Record<EntryType, string> = {
   DEPOSIT: "bg-emerald-100 text-emerald-700",
@@ -83,6 +84,7 @@ export default function Home() {
         {/* ---------- Transfer ---------- */}
         {accounts && <TransferForm accounts={accounts} onTransferred={load} />}
         {accounts && <AccountActions accounts={accounts} onChanged={load} />}
+        {accounts && <HoldsPanel accounts={accounts} onChanged={load} />}
 
         {/* ---------- Accounts ---------- */}
         <section className="mb-8 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">

@@ -52,6 +52,19 @@ export interface TransferRequest {
   description: string | null;
 }
 
+export type HoldStatus = "ACTIVE" | "CAPTURED" | "VOIDED" | "EXPIRED";
+
+export interface Hold {
+  id: string;
+  accountId: string;
+  toAccountId: string;
+  amount: number;
+  status: HoldStatus;
+  expiresAt: string;
+  captureEntryId: string | null;
+  createdAt: string;
+}
+
 /** Backend'in ProblemDetail (RFC 9457) hata cevabını taşır. */
 export class ApiError extends Error {
   status: number;
@@ -98,10 +111,15 @@ export const api = {
   accounts: () => get<Account[]>("/accounts"),
   reconciliation: () => get<ReconciliationReport>("/reconciliation"),
   entries: () => get<JournalEntry[]>("/entries"),
+  holds: () => get<Hold[]>("/holds"),
   createAccount: (name: string, currency: string) =>
     post<Account>("/accounts", { name, currency }),
   deposit: (accountId: string, amount: number, description: string | null) =>
     post<JournalEntry>("/deposits", { accountId, amount, description }),
   transfer: (request: TransferRequest, idempotencyKey: string) =>
     post<JournalEntry>("/transfers", request, { "Idempotency-Key": idempotencyKey }),
+  createHold: (accountId: string, toAccountId: string, amount: number, ttlSeconds: number) =>
+    post<Hold>("/holds", { accountId, toAccountId, amount, ttlSeconds }),
+  captureHold: (id: string) => post<Hold>(`/holds/${id}/capture`, {}),
+  voidHold: (id: string) => post<Hold>(`/holds/${id}/void`, {}),
 };
