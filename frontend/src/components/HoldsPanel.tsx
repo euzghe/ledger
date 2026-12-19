@@ -2,40 +2,27 @@
 
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { api, ApiError, type Account, type Hold, type HoldStatus } from "@/lib/api";
-import { formatMoney, toMinorUnits } from "@/lib/format";
+import { toMinorUnits } from "@/lib/format";
+import { useI18n } from "@/lib/i18n";
+import { Alert, Button, Field, Input, Select, type Message } from "@/components/ui";
 
 interface Props {
   accounts: Account[];
   onChanged: () => void;
 }
 
-type Message = { kind: "success" | "error"; text: string } | null;
-
+// Koyu yazı + açık zemin: hepsi WCAG AA kontrastını geçer
 const STATUS_STYLES: Record<HoldStatus, string> = {
-  ACTIVE: "bg-amber-100 text-amber-700",
-  CAPTURED: "bg-emerald-100 text-emerald-700",
-  VOIDED: "bg-slate-200 text-slate-600",
-  EXPIRED: "bg-red-100 text-red-700",
+  ACTIVE: "bg-amber-100 text-amber-900",
+  CAPTURED: "bg-emerald-100 text-emerald-900",
+  VOIDED: "bg-slate-200 text-slate-800",
+  EXPIRED: "bg-red-100 text-red-900",
 };
 
-/** Kalan süreyi "4:32 left" biçiminde gösterir. */
-function remaining(expiresAt: string, now: number): string {
-  const ms = new Date(expiresAt).getTime() - now;
-  if (ms <= 0) return "expiring…";
-  const totalSeconds = Math.floor(ms / 1000);
-  const minutes = Math.floor(totalSeconds / 60);
-  const seconds = String(totalSeconds % 60).padStart(2, "0");
-  return `${minutes}:${seconds} left`;
-}
-
-function errorText(err: unknown): string {
-  if (err instanceof ApiError) {
-    return err.errors ? Object.values(err.errors).join(" · ") : err.message;
-  }
-  return "Network error. Please try again.";
-}
+type Action = "capture" | "void";
 
 export default function HoldsPanel({ accounts, onChanged }: Props) {
+  const { t, money } = useI18n();
   const userAccounts = accounts.filter((a) => a.kind === "USER");
   const nameOf = (id: string) => accounts.find((a) => a.id === id)?.name ?? id.slice(0, 8);
 
@@ -47,8 +34,25 @@ export default function HoldsPanel({ accounts, onChanged }: Props) {
   const [amount, setAmount] = useState("");
   const [minutes, setMinutes] = useState("10");
   const [placing, setPlacing] = useState(false);
+  const [confirming, setConfirming] = useState<{ id: string; action: Action } | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [message, setMessage] = useState<Message>(null);
+
+  const errorText = (err: unknown) =>
+    err instanceof ApiError
+      ? err.errors
+        ? Object.values(err.errors).join(" · ")
+        : err.message
+      : t("networkError");
+
+  /** Kalan süre: "4:32 left" / "4:32 kaldı" */
+  function remaining(expiresAt: string): string {
+    const ms = new Date(expiresAt).getTime() - now;
+    if (ms <= 0) return t("expiring");
+    const total = Math.floor(ms / 1000);
+    const time = `${Math.floor(total / 60)}:${String(total % 60).padStart(2, "0")}`;
+    return t("left", { time });
+  }
 
   const loadHolds = useCallback(() => {
     api.holds().then(setHolds).catch(() => {});
@@ -84,23 +88,17 @@ export default function HoldsPanel({ accounts, onChanged }: Props) {
 
     const minor = toMinorUnits(amount);
     const ttlSeconds = Math.round(Number(minutes.replace(",", ".")) * 60);
-    if (!fromId || !toId || fromId === toId) {
-      setMessage({ kind: "error", text: "Select two different accounts." });
-      return;
-    }
-    if (minor === null) {
-      setMessage({ kind: "error", text: "Enter a positive amount." });
-      return;
-    }
+    if (!fromId || !toId) return setMessage({ kind: "error", text: t("errSelectBoth") });
+    if (fromId === toId) return setMessage({ kind: "error", text: t("errSameAccount") });
+    if (minor === null) return setMessage({ kind: "error", text: t("errAmount") });
     if (!Number.isFinite(ttlSeconds) || ttlSeconds < 1) {
-      setMessage({ kind: "error", text: "Enter a valid duration, e.g. 10 or 0,25 (15 seconds)." });
-      return;
+      return setMessage({ kind: "error", text: t("errDuration") });
     }
 
     setPlacing(true);
     try {
       await api.createHold(fromId, toId, minor, ttlSeconds);
-      setMessage({ kind: "success", text: `Placed a hold of ${formatMoney(minor)}.` });
+      setMessage({ kind: "success", text: t("placed", { amount: money(minor) }) });
       setAmount("");
       refreshAll();
     } catch (err) {
@@ -110,58 +108,48 @@ export default function HoldsPanel({ accounts, onChanged }: Props) {
     }
   }
 
-  async function handleAction(hold: Hold, action: "capture" | "void") {
+  async function handleAction(hold: Hold, action: Action) {
     setMessage(null);
+    setConfirming(null);
     setBusyId(hold.id);
     try {
       if (action === "capture") {
         await api.captureHold(hold.id);
-        setMessage({ kind: "success", text: `Captured ${formatMoney(hold.amount)}.` });
+        setMessage({ kind: "success", text: t("captured", { amount: money(hold.amount) }) });
       } else {
         await api.voidHold(hold.id);
-        setMessage({ kind: "success", text: `Released ${formatMoney(hold.amount)}.` });
+        setMessage({ kind: "success", text: t("released", { amount: money(hold.amount) }) });
       }
-      refreshAll();
     } catch (err) {
       setMessage({ kind: "error", text: errorText(err) });
-      refreshAll();
     } finally {
       setBusyId(null);
+      refreshAll();
     }
   }
 
   return (
-    <section className="mb-8 rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
-      <div className="mb-4 flex items-baseline justify-between">
-        <h2 className="text-lg font-semibold">Authorization holds</h2>
-        <p className="text-xs text-slate-500">Reserve → capture / void · auto-expires</p>
-      </div>
+    <section aria-labelledby="holds-title" className="mb-8 rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
+      <h2 id="holds-title" className="text-lg font-semibold">
+        {t("holds")}
+      </h2>
+      <p className="mb-4 mt-1 text-sm text-slate-600">{t("holdsHint")}</p>
 
-      <form onSubmit={handlePlace} className="grid gap-3 sm:grid-cols-5 sm:items-end">
-        <label className="flex flex-col gap-1 text-sm">
-          <span className="font-medium text-slate-700">Customer</span>
-          <select
-            value={fromId}
-            onChange={(e) => setFromId(e.target.value)}
-            className="rounded-lg border border-slate-300 px-3 py-2"
-          >
-            <option value="">Select…</option>
+      <form onSubmit={handlePlace} className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5 lg:items-end">
+        <Field label={t("customer")}>
+          <Select value={fromId} onChange={(e) => setFromId(e.target.value)}>
+            <option value="">{t("selectAccount")}</option>
             {userAccounts.map((a) => (
               <option key={a.id} value={a.id}>
                 {a.name}
               </option>
             ))}
-          </select>
-        </label>
+          </Select>
+        </Field>
 
-        <label className="flex flex-col gap-1 text-sm">
-          <span className="font-medium text-slate-700">Merchant</span>
-          <select
-            value={toId}
-            onChange={(e) => setToId(e.target.value)}
-            className="rounded-lg border border-slate-300 px-3 py-2"
-          >
-            <option value="">Select…</option>
+        <Field label={t("merchant")}>
+          <Select value={toId} onChange={(e) => setToId(e.target.value)}>
+            <option value="">{t("selectAccount")}</option>
             {userAccounts
               .filter((a) => a.id !== fromId)
               .map((a) => (
@@ -169,92 +157,84 @@ export default function HoldsPanel({ accounts, onChanged }: Props) {
                   {a.name}
                 </option>
               ))}
-          </select>
-        </label>
+          </Select>
+        </Field>
 
-        <label className="flex flex-col gap-1 text-sm">
-          <span className="font-medium text-slate-700">Amount (TRY)</span>
-          <input
-            inputMode="decimal"
-            placeholder="0,00"
-            value={amount}
-            onChange={(e) => setAmount(e.target.value)}
-            className="rounded-lg border border-slate-300 px-3 py-2"
-          />
-        </label>
+        <Field label={t("amount")}>
+          <Input inputMode="decimal" placeholder="0.00" value={amount} onChange={(e) => setAmount(e.target.value)} />
+        </Field>
 
-        <label className="flex flex-col gap-1 text-sm">
-          <span className="font-medium text-slate-700">Expires in (min)</span>
-          <input
-            inputMode="decimal"
-            value={minutes}
-            onChange={(e) => setMinutes(e.target.value)}
-            className="rounded-lg border border-slate-300 px-3 py-2"
-          />
-        </label>
+        <Field label={t("expiresIn")}>
+          <Input inputMode="decimal" value={minutes} onChange={(e) => setMinutes(e.target.value)} />
+        </Field>
 
-        <button
-          type="submit"
-          disabled={placing}
-          className="rounded-lg bg-amber-500 px-4 py-2 text-sm font-medium text-white hover:bg-amber-400 disabled:opacity-50"
-        >
-          {placing ? "Placing…" : "Place hold"}
-        </button>
+        <Button type="submit" variant="warning" disabled={placing}>
+          {placing ? t("placing") : t("placeHold")}
+        </Button>
       </form>
 
-      {message && (
-        <p
-          className={`mt-4 rounded-lg px-4 py-2 text-sm ${
-            message.kind === "success" ? "bg-emerald-50 text-emerald-700" : "bg-red-50 text-red-700"
-          }`}
-        >
-          {message.text}
-        </p>
-      )}
+      <Alert message={message} />
 
       <ul className="mt-6 divide-y divide-slate-100 border-t border-slate-100">
-        {holds.length === 0 && <li className="py-4 text-sm text-slate-500">No holds yet.</li>}
-        {holds.map((h) => (
-          <li key={h.id} className="flex flex-wrap items-center justify-between gap-3 py-3 text-sm">
-            <div className="flex items-center gap-3">
-              <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${STATUS_STYLES[h.status]}`}>
-                {h.status}
-              </span>
-              <span className="font-semibold tabular-nums">{formatMoney(h.amount)}</span>
-              <span className="text-slate-500">
-                {nameOf(h.accountId)} → {nameOf(h.toAccountId)}
-              </span>
-            </div>
-
-            {h.status === "ACTIVE" ? (
-              <div className="flex items-center gap-2">
-                <span className="w-24 text-right font-mono text-xs text-amber-600">
-                  {remaining(h.expiresAt, now)}
+        {holds.length === 0 && <li className="py-4 text-sm text-slate-600">{t("noHolds")}</li>}
+        {holds.map((h) => {
+          const isConfirming = confirming?.id === h.id;
+          return (
+            <li key={h.id} className="flex flex-wrap items-center justify-between gap-3 py-3 text-sm">
+              <div className="flex flex-wrap items-center gap-3">
+                <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${STATUS_STYLES[h.status]}`}>
+                  {t(`status_${h.status}` as const)}
                 </span>
-                <button
-                  onClick={() => handleAction(h, "capture")}
-                  disabled={busyId === h.id}
-                  className="rounded-md bg-emerald-600 px-3 py-1 text-xs font-medium text-white hover:bg-emerald-500 disabled:opacity-50"
-                >
-                  Capture
-                </button>
-                <button
-                  onClick={() => handleAction(h, "void")}
-                  disabled={busyId === h.id}
-                  className="rounded-md border border-slate-300 px-3 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
-                >
-                  Void
-                </button>
+                <span className="font-semibold tabular-nums">{money(h.amount)}</span>
+                <span className="text-slate-600">
+                  {nameOf(h.accountId)} → {nameOf(h.toAccountId)}
+                </span>
               </div>
-            ) : (
-              <span className="text-xs text-slate-400">
-                {h.status === "CAPTURED" && h.captureEntryId
-                  ? `entry ${h.captureEntryId.slice(0, 8)}…`
-                  : "funds released"}
-              </span>
-            )}
-          </li>
-        ))}
+
+              {h.status !== "ACTIVE" ? (
+                <span className="text-xs text-slate-600">
+                  {h.status === "CAPTURED" && h.captureEntryId
+                    ? t("entryRef", { id: `${h.captureEntryId.slice(0, 8)}…` })
+                    : t("fundsReleased")}
+                </span>
+              ) : isConfirming ? (
+                <div className="flex items-center gap-2">
+                  <span className="text-xs font-medium text-slate-900">
+                    {confirming.action === "capture"
+                      ? t("confirmCapture", { amount: money(h.amount) })
+                      : t("confirmVoid", { amount: money(h.amount) })}
+                  </span>
+                  <Button size="sm" variant="secondary" onClick={() => setConfirming(null)}>
+                    {t("cancel")}
+                  </Button>
+                  <Button size="sm" onClick={() => handleAction(h, confirming.action)} autoFocus>
+                    {t("confirm")}
+                  </Button>
+                </div>
+              ) : (
+                <div className="flex items-center gap-2">
+                  <span className="w-24 text-right font-mono text-xs text-amber-800">{remaining(h.expiresAt)}</span>
+                  <Button
+                    size="sm"
+                    variant="success"
+                    disabled={busyId === h.id}
+                    onClick={() => setConfirming({ id: h.id, action: "capture" })}
+                  >
+                    {t("capture")}
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    disabled={busyId === h.id}
+                    onClick={() => setConfirming({ id: h.id, action: "void" })}
+                  >
+                    {t("void")}
+                  </Button>
+                </div>
+              )}
+            </li>
+          );
+        })}
       </ul>
     </section>
   );
