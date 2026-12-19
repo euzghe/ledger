@@ -1,7 +1,8 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  /* config options here */
+  // Geliştirme modundaki "N" göstergesini gizle (ekran görüntüleri için)
+  devIndicators: false,
   cacheComponents: true,
   partialPrefetching: true,
   turbopack: {

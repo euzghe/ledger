@@ -2,165 +2,177 @@
 
 import { useState, type FormEvent } from "react";
 import { api, ApiError, type Account } from "@/lib/api";
-import { formatMoney } from "@/lib/format";
+import { toMinorUnits } from "@/lib/format";
+import { useI18n } from "@/lib/i18n";
+import { Alert, Button, Field, Input, Select, type Message } from "@/components/ui";
 
 interface Props {
   accounts: Account[];
   onTransferred: () => void;
 }
 
-/** "12,50" veya "12.50" → 1250 kuruş. Geçersizse null. */
-function toMinorUnits(input: string): number | null {
-  const value = Number(input.replace(",", ".").trim());
-  if (!Number.isFinite(value) || value <= 0) return null;
-  return Math.round(value * 100);
+/** Onay bekleyen transfer: kullanıcı "Onayla" diyene kadar gönderilmez. */
+interface Pending {
+  fromId: string;
+  toId: string;
+  amount: number;
+  description: string | null;
 }
 
 export default function TransferForm({ accounts, onTransferred }: Props) {
+  const { t, money } = useI18n();
   const userAccounts = accounts.filter((a) => a.kind === "USER");
+  const nameOf = (id: string) => accounts.find((a) => a.id === id)?.name ?? id.slice(0, 8);
 
   const [fromId, setFromId] = useState("");
   const [toId, setToId] = useState("");
   const [amount, setAmount] = useState("");
   const [description, setDescription] = useState("");
-  // Bu form denemesinin anahtarı. Başarılı olana kadar AYNI kalır → tekrar gönderim güvenli.
+  // Aynı içerikle tekrar denemede AYNI anahtar kullanılır → çift ödeme olmaz.
   const [idempotencyKey, setIdempotencyKey] = useState(() => crypto.randomUUID());
+  const [pending, setPending] = useState<Pending | null>(null);
   const [submitting, setSubmitting] = useState(false);
-  const [message, setMessage] = useState<{ kind: "success" | "error"; text: string } | null>(null);
+  const [message, setMessage] = useState<Message>(null);
 
   const from = userAccounts.find((a) => a.id === fromId);
 
-  async function handleSubmit(e: FormEvent<HTMLFormElement>) {
+  /** Kullanıcı formu değiştirirse bu artık YENİ bir istek → yeni anahtar. */
+  function edit(setter: (value: string) => void) {
+    return (value: string) => {
+      setter(value);
+      setIdempotencyKey(crypto.randomUUID());
+    };
+  }
+
+  function handleReview(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     setMessage(null);
 
     const minor = toMinorUnits(amount);
-    if (!fromId || !toId) {
-      setMessage({ kind: "error", text: "Please select both accounts." });
-      return;
-    }
-    if (fromId === toId) {
-      setMessage({ kind: "error", text: "Choose two different accounts." });
-      return;
-    }
-    if (minor === null) {
-      setMessage({ kind: "error", text: "Enter a positive amount, e.g. 12,50." });
-      return;
-    }
+    if (!fromId || !toId) return setMessage({ kind: "error", text: t("errSelectBoth") });
+    if (fromId === toId) return setMessage({ kind: "error", text: t("errSameAccount") });
+    if (minor === null) return setMessage({ kind: "error", text: t("errAmount") });
 
+    setPending({ fromId, toId, amount: minor, description: description.trim() || null });
+  }
+
+  async function handleConfirm() {
+    if (!pending) return;
     setSubmitting(true);
     try {
       await api.transfer(
-        { fromAccountId: fromId, toAccountId: toId, amount: minor, description: description.trim() || null },
+        {
+          fromAccountId: pending.fromId,
+          toAccountId: pending.toId,
+          amount: pending.amount,
+          description: pending.description,
+        },
         idempotencyKey,
       );
-      setMessage({ kind: "success", text: `Sent ${formatMoney(minor)} successfully.` });
+      setMessage({ kind: "success", text: t("sent", { amount: money(pending.amount) }) });
       setAmount("");
       setDescription("");
+      setPending(null);
       setIdempotencyKey(crypto.randomUUID()); // yeni işlem → yeni anahtar
       onTransferred();
-        } catch (err) {
-          let text = "Network error. You can safely retry — the same Idempotency-Key will be reused.";
-          if (err instanceof ApiError) {
-            text =
-              err.status === 422 && err.message.startsWith("Insufficient funds") && from
-                ? `Not enough available balance in ${from.name} (${formatMoney(from.availableBalance, from.currency)} available).`
-                : err.message;
-          }
-          setMessage({ kind: "error", text });
+    } catch (err) {
+      if (err instanceof ApiError) {
+        // İş kuralı hatası: onay kutusunu kapat, kullanıcı düzeltsin
+        setPending(null);
+        const insufficient = err.status === 422 && err.message.startsWith("Insufficient funds") && from;
+        setMessage({
+          kind: "error",
+          text: insufficient
+            ? t("errInsufficient", { name: from.name, amount: money(from.availableBalance, from.currency) })
+            : err.message,
+        });
+      } else {
+        // Ağ hatası: onay kutusu açık kalır, "Onayla" aynı anahtarla güvenle tekrar denenebilir
+        setMessage({ kind: "error", text: t("errNetwork") });
+      }
     } finally {
       setSubmitting(false);
     }
   }
 
   return (
-    <section className="mb-8 rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
-      <h2 className="mb-4 text-lg font-semibold">New transfer</h2>
-
-      <form onSubmit={handleSubmit} className="grid gap-4 sm:grid-cols-2">
-        <label className="flex flex-col gap-1 text-sm">
-          <span className="font-medium text-slate-700">From</span>
-          <select
-            value={fromId}
-            onChange={(e) => setFromId(e.target.value)}
-            className="rounded-lg border border-slate-300 px-3 py-2"
+    <div>
+      <form onSubmit={handleReview}>
+        <fieldset disabled={pending !== null} className="grid gap-4 sm:grid-cols-2">
+          <Field
+            label={t("from")}
+            hint={from && t("availableLabel", { amount: money(from.availableBalance, from.currency) })}
           >
-            <option value="">Select account…</option>
-            {userAccounts.map((a) => (
-              <option key={a.id} value={a.id}>
-                {a.name}
-              </option>
-            ))}
-          </select>
-          {from && (
-            <span className="text-xs text-slate-500">
-              Available: {formatMoney(from.availableBalance, from.currency)}
-            </span>
-          )}
-        </label>
-
-        <label className="flex flex-col gap-1 text-sm">
-          <span className="font-medium text-slate-700">To</span>
-          <select
-            value={toId}
-            onChange={(e) => setToId(e.target.value)}
-            className="rounded-lg border border-slate-300 px-3 py-2"
-          >
-            <option value="">Select account…</option>
-            {userAccounts
-              .filter((a) => a.id !== fromId)
-              .map((a) => (
+            <Select value={fromId} onChange={(e) => edit(setFromId)(e.target.value)}>
+              <option value="">{t("selectAccount")}</option>
+              {userAccounts.map((a) => (
                 <option key={a.id} value={a.id}>
                   {a.name}
                 </option>
               ))}
-          </select>
-        </label>
+            </Select>
+          </Field>
 
-        <label className="flex flex-col gap-1 text-sm">
-          <span className="font-medium text-slate-700">Amount (TRY)</span>
-          <input
-            inputMode="decimal"
-            placeholder="0,00"
-            value={amount}
-            onChange={(e) => setAmount(e.target.value)}
-            className="rounded-lg border border-slate-300 px-3 py-2"
-          />
-        </label>
+          <Field label={t("to")}>
+            <Select value={toId} onChange={(e) => edit(setToId)(e.target.value)}>
+              <option value="">{t("selectAccount")}</option>
+              {userAccounts
+                .filter((a) => a.id !== fromId)
+                .map((a) => (
+                  <option key={a.id} value={a.id}>
+                    {a.name}
+                  </option>
+                ))}
+            </Select>
+          </Field>
 
-        <label className="flex flex-col gap-1 text-sm">
-          <span className="font-medium text-slate-700">Description</span>
-          <input
-            placeholder="Optional"
-            value={description}
-            onChange={(e) => setDescription(e.target.value)}
-            className="rounded-lg border border-slate-300 px-3 py-2"
-          />
-        </label>
+          <Field label={t("amount")}>
+            <Input
+              inputMode="decimal"
+              placeholder="0.00"
+              value={amount}
+              onChange={(e) => edit(setAmount)(e.target.value)}
+            />
+          </Field>
 
-        <div className="flex items-center justify-between gap-4 sm:col-span-2">
-          <span className="truncate font-mono text-xs text-slate-400">
-            Idempotency-Key: {idempotencyKey.slice(0, 8)}…
-          </span>
-          <button
-            type="submit"
-            disabled={submitting}
-            className="rounded-lg bg-slate-900 px-5 py-2 text-sm font-medium text-white hover:bg-slate-700 disabled:opacity-50"
-          >
-            {submitting ? "Sending…" : "Send transfer"}
-          </button>
-        </div>
+          <Field label={t("description")}>
+            <Input
+              placeholder={t("optional")}
+              value={description}
+              onChange={(e) => edit(setDescription)(e.target.value)}
+            />
+          </Field>
+
+          <div className="flex flex-wrap items-center justify-between gap-4 sm:col-span-2">
+            <span className="text-xs text-slate-600" title={t("requestIdHint")}>
+              {t("requestId")}: <span className="font-mono">{idempotencyKey.slice(0, 8)}…</span>
+            </span>
+            <Button type="submit">{t("review")}</Button>
+          </div>
+        </fieldset>
       </form>
 
-      {message && (
-        <p
-          className={`mt-4 rounded-lg px-4 py-2 text-sm ${
-            message.kind === "success" ? "bg-emerald-50 text-emerald-700" : "bg-red-50 text-red-700"
-          }`}
-        >
-          {message.text}
-        </p>
+      {pending && (
+        <div className="mt-4 rounded-lg border border-slate-300 bg-slate-50 p-4" role="group" aria-label={t("review")}>
+          <p className="text-sm font-medium text-slate-900">
+            {t("confirmTransfer", {
+              amount: money(pending.amount),
+              from: nameOf(pending.fromId),
+              to: nameOf(pending.toId),
+            })}
+          </p>
+          <div className="mt-3 flex justify-end gap-2">
+            <Button variant="secondary" onClick={() => setPending(null)} disabled={submitting}>
+              {t("cancel")}
+            </Button>
+            <Button onClick={handleConfirm} disabled={submitting} autoFocus>
+              {submitting ? t("sending") : t("confirm")}
+            </Button>
+          </div>
+        </div>
       )}
-    </section>
+
+      <Alert message={message} />
+    </div>
   );
 }
