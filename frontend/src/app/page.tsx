@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import {
   api,
   type Account,
@@ -9,6 +9,7 @@ import {
   type ReconciliationReport,
 } from "@/lib/api";
 import { formatDate, formatMoney } from "@/lib/format";
+import TransferForm from "@/components/TransferForm";
 
 const ENTRY_STYLES: Record<EntryType, string> = {
   DEPOSIT: "bg-emerald-100 text-emerald-700",
@@ -23,15 +24,21 @@ export default function Home() {
   const [entries, setEntries] = useState<JournalEntry[] | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
+  // Tüm verileri (yeniden) yükle. Transferden sonra da çağrılıyor.
+  const load = useCallback(() => {
     Promise.all([api.accounts(), api.reconciliation(), api.entries()])
       .then(([accountList, reconciliation, entryList]) => {
         setAccounts(accountList);
         setReport(reconciliation);
         setEntries(entryList);
+        setError(null);
       })
       .catch((e: Error) => setError(e.message));
   }, []);
+
+  useEffect(() => {
+    load();
+  }, [load]);
 
   const accountName = (id: string) =>
     accounts?.find((a) => a.id === id)?.name ?? id.slice(0, 8);
@@ -71,6 +78,9 @@ export default function Home() {
             </div>
           </section>
         )}
+
+        {/* ---------- Transfer ---------- */}
+        {accounts && <TransferForm accounts={accounts} onTransferred={load} />}
 
         {/* ---------- Accounts ---------- */}
         <section className="mb-8 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">

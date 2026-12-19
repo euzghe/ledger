@@ -45,16 +45,59 @@ export interface JournalEntry {
   postings: Posting[];
 }
 
+export interface TransferRequest {
+  fromAccountId: string;
+  toAccountId: string;
+  amount: number; // kuruş
+  description: string | null;
+}
+
+/** Backend'in ProblemDetail (RFC 9457) hata cevabını taşır. */
+export class ApiError extends Error {
+  status: number;
+  errors?: Record<string, string>;
+
+  constructor(status: number, message: string, errors?: Record<string, string>) {
+    super(message);
+    this.status = status;
+    this.errors = errors;
+  }
+}
+
+async function handle<T>(res: Response, path: string): Promise<T> {
+  if (res.ok) {
+    return res.json() as Promise<T>;
+  }
+  let message = `${path} failed with status ${res.status}`;
+  let errors: Record<string, string> | undefined;
+  try {
+    const body = await res.json();
+    message = body.detail ?? body.title ?? message;
+    errors = body.errors;
+  } catch {
+    // gövde JSON değilse varsayılan mesajı kullan
+  }
+  throw new ApiError(res.status, message, errors);
+}
+
 async function get<T>(path: string): Promise<T> {
   const res = await fetch(`${API_URL}${path}`, { cache: "no-store" });
-  if (!res.ok) {
-    throw new Error(`GET ${path} failed with status ${res.status}`);
-  }
-  return res.json() as Promise<T>;
+  return handle<T>(res, path);
+}
+
+async function post<T>(path: string, body: unknown, headers: Record<string, string> = {}): Promise<T> {
+  const res = await fetch(`${API_URL}${path}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...headers },
+    body: JSON.stringify(body),
+  });
+  return handle<T>(res, path);
 }
 
 export const api = {
   accounts: () => get<Account[]>("/accounts"),
   reconciliation: () => get<ReconciliationReport>("/reconciliation"),
   entries: () => get<JournalEntry[]>("/entries"),
+  transfer: (request: TransferRequest, idempotencyKey: string) =>
+    post<JournalEntry>("/transfers", request, { "Idempotency-Key": idempotencyKey }),
 };
