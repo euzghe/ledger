@@ -1,6 +1,6 @@
 /** Backend kuruş tutar (4000) → "₺40.00" (en-US) ya da "₺40,00" (tr-TR) */
 export function formatMoney(minorUnits: number, currency = "TRY", locale = "en-US"): string {
-  return new Intl.NumberFormat(locale, { style: "currency", currency }).format(minorUnits / 100);
+  return new Intl.NumberFormat(locale, { style: "currency", currency, currencyDisplay: "narrowSymbol" }).format(minorUnits / 100);
 }
 
 /** ISO tarih → "Dec 18, 2026, 9:47 PM" ya da "18 Ara 2026 21:47" */
