@@ -98,6 +98,10 @@ export const api = {
   accounts: () => get<Account[]>("/accounts"),
   reconciliation: () => get<ReconciliationReport>("/reconciliation"),
   entries: () => get<JournalEntry[]>("/entries"),
+  createAccount: (name: string, currency: string) =>
+    post<Account>("/accounts", { name, currency }),
+  deposit: (accountId: string, amount: number, description: string | null) =>
+    post<JournalEntry>("/deposits", { accountId, amount, description }),
   transfer: (request: TransferRequest, idempotencyKey: string) =>
     post<JournalEntry>("/transfers", request, { "Idempotency-Key": idempotencyKey }),
 };
