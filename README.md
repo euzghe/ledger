@@ -117,6 +117,21 @@ curl -X POST localhost:8080/transfers \
 
 ## Running Locally
 
+### Option A — backend in Docker (only Docker and Node needed)
+
+```bash
+docker build -t ledger-api .
+docker compose --profile app up -d   # PostgreSQL + API on http://localhost:8080
+
+cd frontend
+npm install
+npm run dev                          # dashboard on http://localhost:3000
+```
+
+The image is a multi-stage build: a JDK stage compiles the jar, and only a slim JRE stage ships. Tests are not run in the image; they run on every push in GitHub Actions.
+
+### Option B — for development
+
 Requirements: Java 17+, Node 20+, Docker
 
 ```bash
